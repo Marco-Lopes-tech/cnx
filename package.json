@@ -1,0 +1,7 @@
+{
+  "name": "cnx-day-pesquisa",
+  "private": true,
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.2"
+  }
+}

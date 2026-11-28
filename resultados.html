@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>CNX Day — Resultados</title>
+<style>
+:root{--bg:#0f0e0d;--card:#1b1917;--ink:#f5f2ec;--muted:#a8a29a;--line:#2f2b27;--fire:#ff6a1a;--fire2:#ffb020}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:760px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:26px;margin:0 0 4px}
+.muted{color:var(--muted);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0}
+.card h2{font-size:16px;margin:0 0 10px}
+.linha{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:10px;align-items:center;margin:6px 0;font-size:14px}
+.barra{height:8px;background:var(--line);border-radius:99px;overflow:hidden;margin-top:3px}
+.barra i{display:block;height:100%;background:linear-gradient(90deg,var(--fire),var(--fire2))}
+.num{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.num b{color:var(--ink)}
+.textos p{margin:0;padding:10px 0;border-top:1px solid var(--line);font-size:15px;white-space:pre-wrap}
+.textos p:first-child{border-top:0}
+input{font:inherit;width:100%;background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:12px;padding:14px;outline:none}
+input:focus{border-color:var(--fire)}
+button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:12px 18px;cursor:pointer;background:linear-gradient(135deg,var(--fire),var(--fire2));color:#1b0d03}
+button.sec{background:var(--card);color:var(--ink);border:2px solid var(--line)}
+.acoes{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.erro{color:#ffb4a0}
+.destaque{font-size:34px;font-weight:800}
+</style>
+</head>
+<body>
+<main>
+  <h1>Resultados do CNX Day</h1>
+  <p class="muted" id="sub">Digite a senha para ver as respostas.</p>
+  <form id="entrar" class="acoes">
+    <input id="senha" type="password" placeholder="Senha" autocomplete="current-password" style="flex:1;min-width:200px">
+    <button type="submit">Ver resultados</button>
+  </form>
+  <p class="erro" id="erro"></p>
+  <div id="painel"></div>
+</main>
+<script src="/perguntas.js"></script>
+<script>
+var dados = [];
+function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+
+function carregar(senha) {
+  document.getElementById('erro').textContent = '';
+  fetch('/api/resultados', { headers: { 'x-senha': senha }, cache: 'no-store' })
+    .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.erro || 'Erro'); return j; }); })
+    .then(function (j) {
+      try { sessionStorage.setItem('cnx_senha', senha); } catch (e) {}
+      document.getElementById('entrar').style.display = 'none';
+      dados = j.respostas; mostrar();
+    })
+    .catch(function (e) { document.getElementById('erro').textContent = e.message; });
+}
+
+function mostrar() {
+  var painel = document.getElementById('painel'); painel.innerHTML = '';
+  var total = dados.length;
+  document.getElementById('sub').textContent = total + (total === 1 ? ' resposta' : ' respostas') + ' · atualizado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  var acoes = el('div', 'acoes');
+  var at = el('button', 'sec', 'Atualizar'); at.onclick = function () { carregar(sessionStorage.getItem('cnx_senha') || ''); };
+  var csv = el('button', '', 'Baixar planilha (CSV)'); csv.onclick = baixarCSV;
+  acoes.appendChild(at); acoes.appendChild(csv); painel.appendChild(acoes);
+  if (!total) { painel.appendChild(el('p', 'muted', 'Ainda não há respostas.')); return; }
+
+  CNX.perguntas.forEach(function (p) {
+    var c = el('div', 'card'); c.appendChild(el('h2', '', p.titulo));
+    var vals = dados.map(function (d) { return d[p.id]; }).filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+    if (p.tipo === 'texto' || p.tipo === 'paragrafo') {
+      c.appendChild(el('p', 'muted', vals.length + ' de ' + total + ' escreveram'));
+      var box = el('div', 'textos'); vals.slice().reverse().forEach(function (v) { box.appendChild(el('p', '', v)); }); c.appendChild(box);
+    } else {
+      var opcoes = p.tipo === 'escala' ? [] : p.opcoes.slice();
+      if (p.tipo === 'escala') for (var k = p.de; k <= p.ate; k++) opcoes.push(k);
+      var cont = {}; opcoes.forEach(function (o) { cont[o] = 0; });
+      vals.forEach(function (v) { (Array.isArray(v) ? v : [v]).forEach(function (x) { cont[x] = (cont[x] || 0) + 1; }); });
+      if (p.tipo === 'escala') {
+        var soma = vals.reduce(function (a, b) { return a + Number(b); }, 0);
+        var media = vals.length ? (soma / vals.length) : 0;
+        var txt = 'Média ' + media.toFixed(1).replace('.', ',');
+        if (p.id === 'q10' && vals.length) {
+          var prom = vals.filter(function (v) { return v >= 9; }).length, det = vals.filter(function (v) { return v <= 6; }).length;
+          txt += ' · NPS ' + Math.round((prom - det) / vals.length * 100);
+        }
+        c.appendChild(el('div', 'destaque', txt));
+        if (p.rotuloDe) c.appendChild(el('p', 'muted', p.de + ' = ' + p.rotuloDe + ' · ' + p.ate + ' = ' + p.rotuloAte));
+      }
+      var base = p.tipo === 'caixas' ? total : (vals.length || 1);
+      opcoes.forEach(function (o) {
+        var n = cont[o] || 0, pct = Math.round(n / base * 100);
+        var l = el('div', 'linha'); var esq = el('div');
+        esq.appendChild(el('div', '', String(o)));
+        var b = el('div', 'barra'); var i = el('i'); i.style.width = pct + '%'; b.appendChild(i); esq.appendChild(b);
+        var dir = el('div', 'num'); dir.appendChild(el('b', '', pct + '%')); dir.appendChild(document.createTextNode(' (' + n + ')'));
+        l.appendChild(esq); l.appendChild(dir); c.appendChild(l);
+      });
+      if (p.tipo === 'caixas') c.appendChild(el('p', 'muted', '% sobre o total de pessoas; cada uma podia marcar até ' + p.maximo + '.'));
+    }
+    painel.appendChild(c);
+  });
+}
+
+function baixarCSV() {
+  var cab = ['Quando'].concat(CNX.perguntas.map(function (p) { return p.titulo; }));
+  var esc = function (v) { v = v == null ? '' : String(v); return '"' + v.replace(/"/g, '""') + '"'; };
+  var linhas = [cab.map(esc).join(';')];
+  dados.forEach(function (d) {
+    var quando = new Date(d.quando).toLocaleString('pt-BR');
+    linhas.push([quando].concat(CNX.perguntas.map(function (p) { var v = d[p.id]; return Array.isArray(v) ? v.join(', ') : v; })).map(esc).join(';'));
+  });
+  var blob = new Blob(['﻿' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'cnx-day-respostas.csv'; a.click();
+}
+
+document.getElementById('entrar').onsubmit = function (e) { e.preventDefault(); carregar(document.getElementById('senha').value); };
+try { var s = sessionStorage.getItem('cnx_senha'); if (s) carregar(s); } catch (e) {}
+</script>
+</body>
+</html>
